@@ -1,7 +1,25 @@
 import Foundation
+import NetworkExtension
 import CambridgeVPNAutoCore
 
 func runAppRoutingChecks(_ runner: inout CheckRunner) {
+    let proxy = NETransparentProxyManager()
+    let config = NETunnelProviderProtocol()
+    config.providerBundleIdentifier = AppRoutingPolicy.extensionIdentifier
+    proxy.protocolConfiguration = config
+    proxy.isEnabled = true
+    proxy.onDemandRules = [NEOnDemandRuleConnect()]
+    proxy.isOnDemandEnabled = true
+    runner.expect(RouterProfile.removeOnDemandStart(from: proxy) && !proxy.isOnDemandEnabled &&
+                  (proxy.onDemandRules ?? []).isEmpty && proxy.isEnabled,
+                  "migrate a legacy router without a traffic trigger and preserve enabled intent")
+    runner.expect(!RouterProfile.removeOnDemandStart(from: proxy), "an already manual router needs no preference write")
+    config.providerBundleIdentifier = "example.other-router"
+    proxy.protocolConfiguration = config
+    proxy.onDemandRules = [NEOnDemandRuleConnect()]
+    proxy.isOnDemandEnabled = true
+    runner.expect(!RouterProfile.removeOnDemandStart(from: proxy) && proxy.isOnDemandEnabled,
+                  "a foreign router keeps its activation settings")
     let resolvers = ["131.111.12.20", "240a:4282:3000:38e::33", "fe80::1%en0"]
     runner.expect(SystemDNSPolicy.preservesSystemRoute(host: "131.111.12.20", port: 53, servers: resolvers),
                   "configured VPN DNS keeps macOS routing rather than physical Direct")

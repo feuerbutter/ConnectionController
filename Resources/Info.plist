@@ -21,9 +21,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.1.2</string>
+    <string>2.1.3</string>
     <key>CFBundleVersion</key>
-    <string>12</string>
+    <string>16</string>
     <key>NSSystemExtensionUsageDescription</key>
     <string>ConnectionManager uses a network extension to route applications through their selected connection and block internet access when requested.</string>
     <key>LSMinimumSystemVersion</key>

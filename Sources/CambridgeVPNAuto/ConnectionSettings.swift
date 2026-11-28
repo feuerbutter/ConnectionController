@@ -23,7 +23,7 @@ final class ConnectionSettingsModel: ObservableObject {
         catch { readable = false; message = "Saved rules could not be read. They have been preserved. \(error.localizedDescription)" }
     }
     func start() {
-        routing.start()
+        if !preview { routing.start() }
         if safariTestMode {
             prepareSafariOnlyTest(route: .direct)
             return
@@ -163,7 +163,7 @@ struct ConnectionSettingsView: View {
                     Text(model.snapshot?.controlState.mode == .paused ? "Auto-reconnect is manually paused" : "Auto-reconnect keeps this connection available")
                         .font(SettingsTypography.secondary).foregroundStyle(.secondary)
                     HStack {
-                        Button(model.snapshot?.controlState.mode == .armed ? "Turn off & pause" : "Turn on & reconnect") {
+                        Button(model.snapshot?.controlState.mode == .armed ? "Disconnect VPN" : "Turn on & reconnect") {
                             if model.snapshot?.controlState.mode == .armed { model.controller?.pause() }
                             else { model.controller?.arm() }
                         }.disabled(model.preview || model.snapshot == nil)
@@ -242,7 +242,10 @@ struct ConnectionSettingsView: View {
                 Text(model.preview ? "Preview changes are not saved" : (model.safariTestMode ? "Safari-only test policy · not saved" : (model.hasUnappliedChanges ? "Choices saved · not applied" : "Saved configuration is running")))
                     .font(SettingsTypography.secondary).foregroundStyle(.secondary)
                 Spacer()
-                if routing.hasConfiguration && !model.safariTestMode { Button("Disable rules…") { routing.disable() }.disabled(routing.busy) }
+                #if !APP_STORE
+                if !model.preview { Button("Stop ConnectionManager…") { ManagerLifecycle.requestStop() } }
+                #endif
+                if !model.preview && !model.safariTestMode && RoutingController.signingProblem == nil { Button("Disable rules…") { routing.disable() }.disabled(routing.busy) }
                 if model.safariTestMode && routing.activeScope == .safariOnlyTest {
                     Button("End Safari-only test") { routing.endSafariOnlyTest() }.disabled(routing.busy)
                 }

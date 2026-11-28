@@ -15,6 +15,21 @@ func runControlStateStoreChecks(_ runner: inout CheckRunner) {
         try store.save(expected)
         let loaded = try store.load()
         runner.expect(loaded == expected, "state store preserves a manual pause")
+        try store.stopManager()
+        let secondProcess = ControlStateStore(fileURL: store.fileURL)
+        var oldRequest = expected
+        oldRequest.manualStopPending = true
+        try store.save(oldRequest)
+        runner.expect(secondProcess.managerIsStopped, "an in-flight control-state write cannot re-arm a stopped manager")
+        try secondProcess.stopManager()
+        try secondProcess.resumeManager()
+        let resumed = try store.load()
+        runner.expect(!store.managerIsStopped && resumed.mode == .paused && !resumed.manualStopPending,
+                      "explicit reopen retains pause intent and retires a stale VPN disconnect")
+        try store.stopManager()
+        try store.resumeManager()
+        let afterSecondResume = try store.load()
+        runner.expect(afterSecondResume == resumed, "stop and reopen preserve settled VPN intent")
     } catch {
         runner.expect(false, "state store preserves a manual pause: \(error)")
     }

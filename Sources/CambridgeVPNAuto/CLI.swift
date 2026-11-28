@@ -14,6 +14,10 @@ enum CLI {
             fputs("UI preview cannot change the VPN. Use the installed controller.\n", stderr)
             return 3
         }
+        if ["--arm", "--ensure-connected", "--pause"].contains(command), ControlStateStore().managerIsStopped {
+            fputs("The manager is stopped. Open the app to resume.\n", stderr)
+            return 3
+        }
         switch command {
         case "--arm", "--ensure-connected":
             return arm()
@@ -102,6 +106,7 @@ enum CLI {
 
     private static func showStatus() -> Int32 {
         let state = loadState(from: ControlStateStore())
+        print("manager_stopped=\(ControlStateStore().managerIsStopped)")
         print("controller=\(state.mode.rawValue)")
         print("manual_stop_pending=\(state.manualStopPending)")
         print("vpn=\(VPNService.connectionState().rawValue)")
@@ -144,5 +149,8 @@ enum CLI {
           --preview-ui          Open an isolated UI preview; no VPN commands or saved changes
           --agent               Run the menu-bar controller
         """)
+        #if !APP_STORE
+        print("  --stop-manager        Stop the installed app and its rules, keeping the system VPN connected")
+        #endif
     }
 }

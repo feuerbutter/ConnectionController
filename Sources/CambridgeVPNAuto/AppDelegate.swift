@@ -45,6 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             showConnections()
             return
         }
+        #if !APP_STORE
+        ManagerLifecycle.recordController()
+        #endif
         controller = Controller()
         settingsModel.controller = controller
         controller.onSnapshot = { [weak self] snapshot in
@@ -72,8 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #if APP_STORE
         let close = applicationMenu.addItem(withTitle: preview ? "Quit Preview" : "Quit \(connectionAppName)…", action: #selector(quitStoreApp), keyEquivalent: "q")
         #else
-        // Direct distribution retains its launch-agent-owned controller.
-        let close = applicationMenu.addItem(withTitle: preview ? "Quit Preview" : "Keep Running in Menu Bar", action: #selector(closeInterface), keyEquivalent: "q")
+        let close = applicationMenu.addItem(withTitle: preview ? "Quit Preview" : "Stop ConnectionManager…", action: #selector(stopManager), keyEquivalent: "q")
         #endif
         close.target = self
         applicationItem.submenu = applicationMenu
@@ -107,10 +109,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     #endif
 
-    @objc private func closeInterface() {
+    #if !APP_STORE
+    @objc private func stopManager() {
         if preview { NSApp.terminate(nil) }
-        else { settingsWindow?.close() }
+        else { ManagerLifecycle.requestStop() }
     }
+    #endif
 
     func windowWillClose(_ notification: Notification) {
         guard !preview else { return }
@@ -153,6 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(vpnSettingsItem)
         #if !APP_STORE
         menu.addItem(logItem)
+        menu.addItem(.separator())
+        let stop = menu.addItem(withTitle: preview ? "Quit Preview" : "Stop ConnectionManager…", action: #selector(stopManager), keyEquivalent: "q")
+        stop.target = self
         #endif
         #if APP_STORE
         menu.addItem(.separator())

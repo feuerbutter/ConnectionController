@@ -46,11 +46,13 @@ enum VPNService {
     }
 
     static func start() -> CommandResult {
+        guard !ControlStateStore().managerIsStopped else { return managerStopped() }
         guard let id = serviceID() else { return unavailableService() }
         return runScutil(["start", id])
     }
 
     static func stop() -> CommandResult {
+        guard !ControlStateStore().managerIsStopped else { return managerStopped() }
         guard let id = serviceID() else { return unavailableService() }
         return runScutil(["stop", id])
     }
@@ -81,6 +83,10 @@ enum VPNService {
 
     private static func unavailableService() -> CommandResult {
         CommandResult(exitCode: 3, standardOutput: "", standardError: "A unique supported system VPN was not found. Configure one native IPSec profile in macOS VPN settings.")
+    }
+
+    private static func managerStopped() -> CommandResult {
+        CommandResult(exitCode: 3, standardOutput: "", standardError: "The manager is stopped. Open the app to resume.")
     }
 
     private static func runScutil(_ arguments: [String]) -> CommandResult {

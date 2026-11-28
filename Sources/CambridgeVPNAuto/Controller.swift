@@ -77,7 +77,7 @@ final class Controller: NSObject {
     }
 
     func pollNow() {
-        guard !pollInFlight else {
+        guard !pollInFlight, !store.managerIsStopped else {
             return
         }
         reloadExternalControlState()
@@ -106,6 +106,7 @@ final class Controller: NSObject {
         vpnState observedVPNState: VPNConnectionState,
         internetAvailable observedInternet: Bool
     ) {
+        guard !store.managerIsStopped else { return }
         reloadExternalControlState()
         if vpnState != observedVPNState {
             AgentLog.write("VPN observation changed \(vpnState.rawValue) -> \(observedVPNState.rawValue)")

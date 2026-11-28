@@ -94,10 +94,11 @@ It computes the current user's paths and rewrites the launch-agent template.
 python3 scripts/install-local.py --signed-app /absolute/path/notarized-export/ConnectionManager.app
 ```
 
-The installer requires one discoverable native IPSec profile before replacement and
-starts the ordinary controller. Saved armed intent can reconnect that VPN. For UI work,
-use the preview. The historical `archive-installation.sh` helper contains maintainer-specific
-paths and is retained for source completeness.
+The installer checks VPN discovery and can install recovery controls even when the
+VPN profile is unavailable. Saved armed intent can reconnect a supported VPN. For UI work,
+use the preview. A previous **Stop ConnectionManager** persists when the installer
+loads the login item. Reopen the app explicitly to resume. The recovery and permanent
+removal procedures are in the README.
 
 ## Contributor-to-maintainer workflow
 

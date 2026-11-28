@@ -68,8 +68,34 @@ start with no app rules. Explicit rules apply to their selected identities, whil
 apps follow existing macOS routing. Shared configured DNS follows macOS, including during Block.
 
 The reconnect controller persists manual pause and retries unexpected drops with backoff.
-Use its Off control when you intend to stay disconnected. An ordinary controller launch
+Use **Disconnect VPN** when you intend to disconnect the tunnel. An ordinary controller launch
 can reconnect an existing supported VPN when armed.
+
+### Stop ConnectionManager and keep the VPN connected
+
+Choose **Stop ConnectionManager…** in the shield menu or Application Connections.
+Command-Q in the app window opens the same control. Stop releases the app’s router
+and socket filter, quits the controller, and persists across login. macOS takes
+over routing, including for apps with saved Block or VPN-only rules. ConnectionManager
+can resume automatic reconnect when you open it again. Choose **Apply app rules**
+to re-enable your saved rules.
+
+If the window or menu is unresponsive, run the recovery command in Terminal.
+It works independently of the running app and its network extension.
+
+```sh
+/Applications/ConnectionManager.app/Contents/MacOS/CambridgeVPNAuto --stop-manager
+```
+
+For permanent removal, run `scripts/archive-installation.sh` from this checkout,
+then use Finder to move the app to the Trash and approve macOS’s extension-removal
+prompt if shown. The script stops the manager and archives its login registration.
+Saved rules and logs remain available for a later reinstall.
+
+The per-app proxy starts when you apply its rules. Opening a network connection
+from another app cannot trigger an on-demand restart. If the router stops, check
+Application Connections before relying on a saved route and use **Apply app rules**
+to restart it.
 
 The current code has been exercised on the maintainer's Mac with Safari Direct, VPN-only,
 Block and recovery. Other VPNs and machines need independent validation. Provider-crash

@@ -13,6 +13,33 @@ public struct ControlStateStore {
             .appendingPathComponent("control-state.json", isDirectory: false)
     }
 
+    // A separate preference lets an in-flight VPN observation finish writing
+    // its own state without undoing a manager stop from another process.
+    private var managerStopURL: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("manager-stopped")
+    }
+
+    public var managerIsStopped: Bool {
+        FileManager.default.fileExists(atPath: managerStopURL.path)
+    }
+
+    public func stopManager() throws {
+        try FileManager.default.createDirectory(at: managerStopURL.deletingLastPathComponent(),
+                                               withIntermediateDirectories: true)
+        try Data().write(to: managerStopURL, options: .atomic)
+    }
+
+    public func resumeManager() throws {
+        guard managerIsStopped else { return }
+        var state = try load()
+        if state.manualStopPending {
+            state.manualStopPending = false
+            state.updatedAt = Date()
+            try save(state)
+        }
+        try FileManager.default.removeItem(at: managerStopURL)
+    }
+
     public func load() throws -> PersistentControlState {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return .armed()

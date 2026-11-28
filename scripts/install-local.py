@@ -94,8 +94,13 @@ def main():
         run('/usr/bin/codesign', '--sign', '-', '--timestamp=none', staged_app)
     run('/usr/bin/plutil', '-lint', staged_app / 'Contents/Info.plist')
     run('/usr/bin/codesign', '--verify', '--deep', '--strict', staged_app)
-    # Query the candidate's provider-neutral discovery before replacing anything.
-    run(staged_app / 'Contents/MacOS/CambridgeVPNAuto', '--vpn-service')
+    # Recovery and profile cleanup also work with a missing or broken VPN.
+    discovery = subprocess.run([staged_app / 'Contents/MacOS/CambridgeVPNAuto', '--vpn-service'],
+                               stdout=subprocess.DEVNULL)
+    if discovery.returncode == 3:
+        print('VPN discovery is unavailable. Stop and routing recovery remain available.', flush=True)
+    else:
+        discovery.check_returncode()
     launch_info = plistlib.loads((ROOT / 'Resources/com.wjli.cambridge-vpn-auto.plist').read_bytes())
     launch_info['ProgramArguments'][0] = str(APP / 'Contents/MacOS/CambridgeVPNAuto')
     if args.safari_test_mode:
@@ -108,7 +113,7 @@ def main():
     run('/usr/bin/plutil', '-lint', staged_agent)
 
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
-    archive = USER_HOME / 'Workspace/discarded/CambridgeVPNAuto' / ('install-' + stamp + '.noindex')
+    archive = USER_HOME / 'Workspace/discarded/ConnectionController' / ('install-' + stamp + '.noindex')
     archive.mkdir(parents=True, exist_ok=False)
     previous = list(dict.fromkeys(path for path in (APP, user_app, LEGACY_APP, AGENT) if path.exists()))
     mappings = []

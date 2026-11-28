@@ -14,7 +14,7 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
     @Published private(set) var runningRevision: UUID?
     @Published private(set) var filterRevision: UUID?
     @Published private(set) var activeScope: RoutingScope?
-    private var manager: NETransparentProxyManager?
+    private var refreshTask: Task<Void, Never>?
     private var request: OSSystemExtensionRequest?
     private var pendingPolicy: AppRoutingPolicy?
     private var timer: Timer?
@@ -53,7 +53,17 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
             detail = problem
             return
         }
-        refresh()
+        busy = true
+        Task {
+            defer { busy = false; refresh() }
+            do {
+                for proxy in try await Self.ownedProxies() where RouterProfile.removeOnDemandStart(from: proxy) {
+                    // Older releases let traffic from any app start this proxy.
+                    // Remove that trigger without starting a session or creating a profile.
+                    try await proxy.saveToPreferences()
+                }
+            } catch { fail(error) }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
@@ -61,6 +71,7 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
     func apply(_ policy: AppRoutingPolicy) {
         guard !busy else { return }
         if let problem = Self.signingProblem { detail = problem; return }
+        refreshTask?.cancel()
         pendingPolicy = policy
         busy = true
         status = "Waiting for macOS approval"
@@ -80,11 +91,12 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
     }
     func endSafariOnlyTest() {
         guard !busy, Self.signingProblem == nil else { return }
+        refreshTask?.cancel()
         busy = true
         Task {
             defer { busy = false }
             do {
-                try await loadManager()
+                let manager = try await Self.singleProxy()
                 let filter = NEFilterManager.shared()
                 try await filter.loadFromPreferences()
                 let routerEnabled = manager?.isEnabled == true
@@ -119,14 +131,14 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
         }
     }
     func refresh() {
-        guard Self.signingProblem == nil, !busy else { return }
-        busy = true
-        Task {
-            defer { busy = false }
+        guard Self.signingProblem == nil, !busy, refreshTask == nil else { return }
+        refreshTask = Task {
+            defer { refreshTask = nil }
             do {
-                try await loadManager()
+                let manager = try await Self.singleProxy()
                 let filter = NEFilterManager.shared()
                 try await filter.loadFromPreferences()
+                guard !Task.isCancelled else { return }
                 hasConfiguration = manager?.isEnabled == true || (filter.isEnabled && filter.providerConfiguration?.filterDataProviderBundleIdentifier == AppRoutingPolicy.extensionIdentifier)
                 filterRevision = filter.isEnabled && filter.providerConfiguration?.filterDataProviderBundleIdentifier == AppRoutingPolicy.extensionIdentifier
                     ? (filter.providerConfiguration?.vendorConfiguration?["policy"] as? Data).flatMap { try? AppRoutingPolicy.decode($0).revision } : nil
@@ -142,6 +154,7 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
                     return
                 }
                 let reply = try await providerMessage(Data("status".utf8), manager: manager)
+                guard !Task.isCancelled else { return }
                 guard reply["schemaVersion"] as? Int == (activeScope == .ordinary ? 3 : 2),
                       reply["scope"] as? String == activeScope?.rawValue else {
                     runningRevision = nil
@@ -153,7 +166,7 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
                 status = filterRevision == runningRevision && runningRevision != nil
                     ? "App rules running" : "Configuration mismatch · check setup"
                 detail = "Direct: \(reply["directInterface"] as? String ?? "unknown")   •   VPN: \(reply["vpnInterface"] as? String ?? "unknown"). Restart affected apps after first activation."
-            } catch { fail(error) }
+            } catch { if !Task.isCancelled { fail(error) } }
         }
     }
     func disable() {
@@ -164,23 +177,12 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
         alert.addButton(withTitle: "Keep rules enabled")
         alert.addButton(withTitle: "Disable rules")
         guard alert.runModal() == .alertSecondButtonReturn else { return }
+        refreshTask?.cancel()
         busy = true
         Task {
             defer { busy = false }
             do {
-                try await loadManager()
-                if let manager {
-                    manager.isOnDemandEnabled = false
-                    manager.isEnabled = false
-                    try await manager.saveToPreferences()
-                    manager.connection.stopVPNTunnel()
-                }
-                let filter = NEFilterManager.shared()
-                try await filter.loadFromPreferences()
-                if filter.providerConfiguration?.filterDataProviderBundleIdentifier == AppRoutingPolicy.extensionIdentifier {
-                    filter.isEnabled = false
-                    try await filter.saveToPreferences()
-                }
+                try await Self.removeOwnedConfigurations()
                 runningRevision = nil; filterRevision = nil; activeScope = nil
                 hasConfiguration = false
                 status = "Rules disabled"
@@ -188,11 +190,49 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
             } catch { fail(error) }
         }
     }
-    private func loadManager() async throws {
+    static func ownedProxies() async throws -> [NETransparentProxyManager] {
         let managers = try await NETransparentProxyManager.loadAllFromPreferences()
-        let ours = managers.filter { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == AppRoutingPolicy.extensionIdentifier }
+        return managers.filter(RouterProfile.belongsToManager)
+    }
+    private static func singleProxy() async throws -> NETransparentProxyManager? {
+        let ours = try await ownedProxies()
         guard ours.count <= 1 else { throw RoutingError("More than one connection-router profile exists; resolve duplicate profiles before applying.") }
-        manager = ours.first
+        return ours.first
+    }
+
+    // A failed or missing provider cannot answer IPC. Recovery works entirely
+    // through preferences, including when only half of an Apply succeeded.
+    static func removeOwnedConfigurations() async throws {
+        async let proxyErrors = removeProxies()
+        async let filterErrors = removeFilter()
+        let errors = await proxyErrors + filterErrors
+        if !errors.isEmpty { throw RoutingError(errors.joined(separator: "\n")) }
+    }
+
+    private static func removeProxies() async -> [String] {
+        var errors: [String] = []
+        do {
+            for proxy in try await ownedProxies() {
+                do { try await proxy.removeFromPreferences() }
+                catch { errors.append("Router removal: " + error.localizedDescription) }
+            }
+            if !(try await ownedProxies()).isEmpty { errors.append("A ConnectionManager router profile is still installed.") }
+        } catch { errors.append("Reading router profiles: " + error.localizedDescription) }
+        return errors
+    }
+
+    private static func removeFilter() async -> [String] {
+        let filter = NEFilterManager.shared()
+        do {
+            try await filter.loadFromPreferences()
+            guard filter.providerConfiguration?.filterDataProviderBundleIdentifier == AppRoutingPolicy.extensionIdentifier else { return [] }
+            try await filter.removeFromPreferences()
+            try await filter.loadFromPreferences()
+            if filter.providerConfiguration?.filterDataProviderBundleIdentifier == AppRoutingPolicy.extensionIdentifier {
+                return ["The ConnectionManager socket filter is still installed."]
+            }
+            return []
+        } catch { return ["Socket filter removal: " + error.localizedDescription] }
     }
     private func configure(_ policy: AppRoutingPolicy) async throws {
         let data = try policy.encoded()
@@ -201,7 +241,7 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
         guard !oldProfiles.contains(where: { $0.isEnabled && ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == ClaudeGuardPolicy.extensionIdentifier }) else {
             throw RoutingError("Disable the older Claude-only guard before enabling the connection manager")
         }
-        try await loadManager()
+        let existingProxy = try await Self.singleProxy()
         let filter = NEFilterManager.shared()
         try await filter.loadFromPreferences()
         if let existing = filter.providerConfiguration,
@@ -229,7 +269,7 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
         filterRevision = transition.revision
         activeScope = policy.scope
 
-        let manager = self.manager ?? NETransparentProxyManager()
+        let manager = existingProxy ?? NETransparentProxyManager()
         let protocolConfig = NETunnelProviderProtocol()
         protocolConfig.providerBundleIdentifier = AppRoutingPolicy.extensionIdentifier
         protocolConfig.serverAddress = "Local application connection router"
@@ -238,9 +278,7 @@ final class RoutingController: NSObject, ObservableObject, OSSystemExtensionRequ
         manager.localizedDescription = AppRoutingPolicy.profileName
         manager.protocolConfiguration = protocolConfig
         manager.isEnabled = true
-        manager.onDemandRules = [NEOnDemandRuleConnect()]
-        manager.isOnDemandEnabled = true
-        self.manager = manager
+        RouterProfile.removeOnDemandStart(from: manager)
         try await manager.saveToPreferences()
         try await manager.loadFromPreferences()
         if manager.connection.status == .connected {
