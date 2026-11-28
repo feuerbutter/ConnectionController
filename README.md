@@ -80,6 +80,8 @@ over routing, including for apps with saved Block or VPN-only rules. ConnectionM
 can resume automatic reconnect when you open it again. Choose **Apply app rules**
 to re-enable your saved rules.
 
+The login agent can restart a controller that crashes. A clean exit leaves it stopped.
+
 If the window or menu is unresponsive, run the recovery command in Terminal.
 It works independently of the running app and its network extension.
 
