@@ -6,19 +6,37 @@ import CambridgeVPNAutoCore
 enum VPNService {
     // Route only through one enabled, supported service in the active macOS
     // network location. Its user-chosen name is not part of the identity.
-    static func serviceID() -> String? {
+    static func findProfile() -> (id: String?, problem: String?) {
         guard let preferences = SCPreferencesCreate(nil, "\(connectionAppName)" as CFString, nil),
               let currentSet = SCNetworkSetCopyCurrent(preferences),
-              let services = SCNetworkSetCopyServices(currentSet) as? [SCNetworkService] else { return nil }
+              let services = SCNetworkSetCopyServices(currentSet) as? [SCNetworkService] else {
+            return (nil, "Could not read the current macOS network location.")
+        }
         let matches = services.filter { service in
             guard SCNetworkServiceGetEnabled(service), let interface = SCNetworkServiceGetInterface(service) else { return false }
             return SCNetworkInterfaceGetInterfaceType(interface) == kSCNetworkInterfaceTypeIPSec
         }
-        return matches.count == 1 ? SCNetworkServiceGetServiceID(matches[0]) as String? : nil
+        if matches.count == 1, let id = SCNetworkServiceGetServiceID(matches[0]) as String? {
+            return (id, nil)
+        }
+
+        let location = SCNetworkSetGetName(currentSet) as String? ?? "the current network location"
+        if matches.isEmpty {
+            return (nil, "No enabled native IPSec VPN profile in \(location). Check macOS Network settings.")
+        }
+        return (nil, "Multiple enabled native IPSec VPN profiles in \(location). Leave one enabled to use automatic reconnect.")
+    }
+
+    static func serviceID() -> String? {
+        findProfile().id
     }
 
     static func connectionState() -> VPNConnectionState {
-        guard let id = serviceID() else { return .unknown }
+        connectionState(for: serviceID())
+    }
+
+    static func connectionState(for id: String?) -> VPNConnectionState {
+        guard let id else { return .unknown }
         let result = runScutil(["status", id])
         guard result.exitCode == 0 else {
             AgentLog.write("VPN status query failed exit=\(result.exitCode): \(result.standardError)")
@@ -47,13 +65,15 @@ enum VPNService {
 
     static func start() -> CommandResult {
         guard !ControlStateStore().managerIsStopped else { return managerStopped() }
-        guard let id = serviceID() else { return unavailableService() }
+        let profile = findProfile()
+        guard let id = profile.id else { return unavailableService(profile.problem) }
         return runScutil(["start", id])
     }
 
     static func stop() -> CommandResult {
         guard !ControlStateStore().managerIsStopped else { return managerStopped() }
-        guard let id = serviceID() else { return unavailableService() }
+        let profile = findProfile()
+        guard let id = profile.id else { return unavailableService(profile.problem) }
         return runScutil(["stop", id])
     }
 
@@ -81,8 +101,8 @@ enum VPNService {
         return reachable && (!connectionRequired || canConnectAutomatically)
     }
 
-    private static func unavailableService() -> CommandResult {
-        CommandResult(exitCode: 3, standardOutput: "", standardError: "A unique supported system VPN was not found. Configure one native IPSec profile in macOS VPN settings.")
+    private static func unavailableService(_ problem: String?) -> CommandResult {
+        CommandResult(exitCode: 3, standardOutput: "", standardError: problem ?? "Could not find the system VPN profile.")
     }
 
     private static func managerStopped() -> CommandResult {

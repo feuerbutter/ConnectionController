@@ -73,8 +73,8 @@ runner.expect(
     "manual pause settles once disconnected"
 )
 runner.expect(
-    decide(mode: .paused, vpn: .connecting, online: true, retryReady: true) == .rearm,
-    "external manual turn-on while connecting re-arms"
+    decide(mode: .paused, vpn: .connecting, online: true, retryReady: true) == .none,
+    "external connection attempt preserves a manual pause until it succeeds"
 )
 runner.expect(
     decide(mode: .paused, vpn: .connected, online: true, retryReady: true) == .rearm,

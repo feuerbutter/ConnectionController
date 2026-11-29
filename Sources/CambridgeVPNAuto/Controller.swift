@@ -5,6 +5,7 @@ import CambridgeVPNAutoCore
 struct ControllerSnapshot {
     let controlState: PersistentControlState
     let vpnState: VPNConnectionState
+    let vpnProfileProblem: String?
     let internetAvailable: Bool
     let reconnectAttempt: Int
 }
@@ -23,6 +24,7 @@ final class Controller: NSObject {
     private var nextStopAttempt = Date.distantPast
     private var controlState: PersistentControlState
     private var vpnState: VPNConnectionState = .unknown
+    private var vpnProfileProblem: String?
     private var internetAvailable = false
 
     init(store: ControlStateStore = ControlStateStore()) {
@@ -83,13 +85,15 @@ final class Controller: NSObject {
         reloadExternalControlState()
         pollInFlight = true
         worker.async { [weak self] in
-            let observedVPNState = VPNService.connectionState()
+            let profile = VPNService.findProfile()
+            let observedVPNState = VPNService.connectionState(for: profile.id)
             let observedInternet = VPNService.internetAvailable()
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pollInFlight = false
                 self.processObservation(
                     vpnState: observedVPNState,
+                    vpnProfileProblem: profile.problem,
                     internetAvailable: observedInternet
                 )
             }
@@ -104,6 +108,7 @@ final class Controller: NSObject {
 
     private func processObservation(
         vpnState observedVPNState: VPNConnectionState,
+        vpnProfileProblem observedProfileProblem: String?,
         internetAvailable observedInternet: Bool
     ) {
         guard !store.managerIsStopped else { return }
@@ -111,7 +116,11 @@ final class Controller: NSObject {
         if vpnState != observedVPNState {
             AgentLog.write("VPN observation changed \(vpnState.rawValue) -> \(observedVPNState.rawValue)")
         }
+        if let observedProfileProblem, vpnProfileProblem != observedProfileProblem {
+            AgentLog.write(observedProfileProblem)
+        }
         vpnState = observedVPNState
+        vpnProfileProblem = observedProfileProblem
         internetAvailable = observedInternet
 
         if controlState.mode == .armed && vpnState == .connected {
@@ -141,7 +150,7 @@ final class Controller: NSObject {
             controlState.manualStopPending = false
             reconnectAttempt = 0
             nextConnectAttempt = .distantPast
-            persistControlState(reason: "external manual turn-on observed")
+            persistControlState(reason: "external VPN connection established")
         }
 
         publishSnapshot()
@@ -242,6 +251,7 @@ final class Controller: NSObject {
             ControllerSnapshot(
                 controlState: controlState,
                 vpnState: vpnState,
+                vpnProfileProblem: vpnProfileProblem,
                 internetAvailable: internetAvailable,
                 reconnectAttempt: reconnectAttempt
             )

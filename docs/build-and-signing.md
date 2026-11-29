@@ -122,11 +122,13 @@ Select an appropriate team in Xcode for your own fork. The Python Developer ID b
 and the Xcode App Store export route have different signing settings.
 The user reports rejection of the App Store submission under individual enrollment.
 
-## Diagnosing VPN unknown
+## Diagnosing VPN discovery
 
 `VPNService.serviceID()` selects one enabled service whose interface type equals
-`kSCNetworkInterfaceTypeIPSec` in the active network location. Zero or multiple matches
-return nil, which becomes unknown. Signing or notarization does not change that discovery.
+`kSCNetworkInterfaceTypeIPSec` in the active network location. If no profile or more than
+one profile matches, the app names the active location and explains why discovery is
+unavailable. The read-only `--status` command includes the explanation as
+`vpn_profile_problem`.
 For a report, include processor type, macOS version, app/source version, exact error,
 VPN protocol and whether it is a system profile or vendor-managed client. Redact local
 service IDs, endpoints, usernames and credentials. Debug this on the affected Mac.

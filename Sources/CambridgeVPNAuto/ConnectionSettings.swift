@@ -158,17 +158,22 @@ struct ConnectionSettingsView: View {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("VPN", systemImage: "shield.lefthalf.filled").font(SettingsTypography.heading)
-                    Text(model.snapshot?.vpnState.rawValue.capitalized ?? (model.preview ? "Read-only preview" : "Checking…"))
+                    Text(model.snapshot?.vpnProfileProblem == nil
+                         ? model.snapshot?.vpnState.rawValue.capitalized ?? (model.preview ? "Read-only preview" : "Checking…")
+                         : "Unavailable")
                         .font(.system(size: 22, weight: .semibold)).foregroundStyle(teal)
-                    Text(model.snapshot?.controlState.mode == .paused ? "Auto-reconnect is manually paused" : "Auto-reconnect keeps this connection available")
+                    Text(model.snapshot?.vpnProfileProblem
+                         ?? (model.snapshot?.controlState.mode == .paused ? "Auto-reconnect is manually paused" : "Auto-reconnect keeps this connection available"))
                         .font(SettingsTypography.secondary).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Button(model.snapshot?.controlState.mode == .armed ? "Disconnect VPN" : "Turn on & reconnect") {
                             if model.snapshot?.controlState.mode == .armed { model.controller?.pause() }
                             else { model.controller?.arm() }
                         }.disabled(model.preview || model.snapshot == nil)
                         Button("Retry now") { model.controller?.retryNow() }
-                            .disabled(model.preview || model.snapshot?.controlState.mode != .armed || model.snapshot?.vpnState == .connected)
+                            .disabled(model.preview || model.snapshot?.controlState.mode != .armed
+                                      || model.snapshot?.vpnState == .connected || model.snapshot?.vpnProfileProblem != nil)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Divider()

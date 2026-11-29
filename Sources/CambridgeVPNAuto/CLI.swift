@@ -42,8 +42,9 @@ enum CLI {
                 return 0
             } catch { fputs("Application could not be read: \(error.localizedDescription)\n", stderr); return 1 }
         case "--vpn-service":
-            guard let id = VPNService.serviceID() else {
-                fputs("A unique supported system VPN was not found. Configure one native IPSec profile in macOS VPN settings.\n", stderr)
+            let profile = VPNService.findProfile()
+            guard let id = profile.id else {
+                fputs((profile.problem ?? "Could not find the system VPN profile.") + "\n", stderr)
                 return 3
             }
             print(id)
@@ -109,7 +110,11 @@ enum CLI {
         print("manager_stopped=\(ControlStateStore().managerIsStopped)")
         print("controller=\(state.mode.rawValue)")
         print("manual_stop_pending=\(state.manualStopPending)")
-        print("vpn=\(VPNService.connectionState().rawValue)")
+        let profile = VPNService.findProfile()
+        print("vpn=\(VPNService.connectionState(for: profile.id).rawValue)")
+        if let problem = profile.problem {
+            print("vpn_profile_problem=\(problem)")
+        }
         print("internet_reachable=\(VPNService.internetAvailable())")
         return 0
     }

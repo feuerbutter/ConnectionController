@@ -179,20 +179,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func render(_ snapshot: ControllerSnapshot) {
         self.snapshot = snapshot
         let vpnText = snapshot.vpnState.rawValue.capitalized
-        connectionItem.title = "VPN: \(vpnText)"
+        connectionItem.title = snapshot.vpnProfileProblem == nil ? "VPN: \(vpnText)" : "VPN unavailable"
+        connectionItem.toolTip = snapshot.vpnProfileProblem
         modeItem.title = snapshot.controlState.mode == .armed
             ? "Automatic reconnect: Armed"
             : "Automatic reconnect: Manually paused"
 
         if snapshot.controlState.mode == .armed {
             toggleItem.title = "Turn VPN Off Until I Turn It On"
-            retryItem.isEnabled = snapshot.vpnState != .connected
+            retryItem.isEnabled = snapshot.vpnState != .connected && snapshot.vpnProfileProblem == nil
         } else {
             toggleItem.title = "Turn VPN On and Keep It Connected"
             retryItem.isEnabled = false
         }
 
-        if snapshot.controlState.mode == .paused {
+        if let profileProblem = snapshot.vpnProfileProblem {
+            setStatusImage(symbolName: "exclamationmark.shield", toolTip: profileProblem)
+        } else if snapshot.controlState.mode == .paused {
             setStatusImage(
                 symbolName: "shield.slash",
                 toolTip: "\(connectionAppName): manually paused"

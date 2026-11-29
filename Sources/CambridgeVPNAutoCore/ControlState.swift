@@ -64,12 +64,9 @@ public enum DecisionEngine {
                 }
             }
 
-            // A connection initiated outside this controller counts as the
-            // user's next manual turn-on and re-arms automatic recovery.
-            if vpnState == .connecting || vpnState == .connected {
-                return .rearm
-            }
-            return .none
+            // A successful connection initiated outside this controller
+            // re-arms automatic recovery. A failed handshake leaves it paused.
+            return vpnState == .connected ? .rearm : .none
 
         case .armed:
             guard internetAvailable, retryReady else {

@@ -14,9 +14,10 @@ The current application code, routing extension and tests are published together
 - One enabled native **IPSec** VPN profile in the current macOS network location for
   VPN discovery, reconnect and the current Apply workflow.
 
-VPN discovery requires exactly one matching profile. With zero or multiple matches it
-returns unknown. A connected vendor VPN client can therefore coexist with a VPN unknown
-message in this app. The code uses SystemConfiguration's native IPSec interface type.
+VPN discovery requires exactly one enabled native IPSec profile in the active macOS
+network location. With zero or multiple matches, the app names the location and explains
+why automatic reconnect is unavailable. Profiles can be available in one location only.
+To diagnose a switch, check **System Settings → Network → Locations** and **VPN**.
 Compatibility with other VPN types needs implementation and live testing. The older
 StayConnected multi-provider selector remains in Git history.
 
@@ -68,8 +69,9 @@ start with no app rules. Explicit rules apply to their selected identities, whil
 apps follow existing macOS routing. Shared configured DNS follows macOS, including during Block.
 
 The reconnect controller persists manual pause and retries unexpected drops with backoff.
-Use **Disconnect VPN** when you intend to disconnect the tunnel. An ordinary controller launch
-can reconnect an existing supported VPN when armed.
+Use **Disconnect VPN** when you intend to disconnect the tunnel. A successful manual connection
+in macOS re-arms recovery. A failed connection attempt leaves the pause in effect.
+An ordinary controller launch can reconnect an existing supported VPN when armed.
 
 ### Stop ConnectionManager and keep the VPN connected
 
