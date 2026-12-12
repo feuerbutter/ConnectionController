@@ -44,7 +44,7 @@ enum CLI {
         case "--vpn-service":
             let profile = VPNService.findProfile()
             guard let id = profile.id else {
-                fputs((profile.problem ?? "Could not find the system VPN profile.") + "\n", stderr)
+                fputs((profile.problem?.message ?? "Could not find the system VPN profile.") + "\n", stderr)
                 return 3
             }
             print(id)
@@ -113,7 +113,7 @@ enum CLI {
         let profile = VPNService.findProfile()
         print("vpn=\(VPNService.connectionState(for: profile.id).rawValue)")
         if let problem = profile.problem {
-            print("vpn_profile_problem=\(problem)")
+            print("vpn_profile_problem=\(problem.message)")
         }
         print("internet_reachable=\(VPNService.internetAvailable())")
         return 0

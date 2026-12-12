@@ -6,6 +6,7 @@ struct ControllerSnapshot {
     let controlState: PersistentControlState
     let vpnState: VPNConnectionState
     let vpnProfileProblem: String?
+    let change: ConnectionChange
     let internetAvailable: Bool
     let reconnectAttempt: Int
 }
@@ -24,7 +25,8 @@ final class Controller: NSObject {
     private var nextStopAttempt = Date.distantPast
     private var controlState: PersistentControlState
     private var vpnState: VPNConnectionState = .unknown
-    private var vpnProfileProblem: String?
+    private var vpnProfileProblem: VPNProfileProblem?
+    private var history = ConnectionHistory()
     private var internetAvailable = false
 
     init(store: ControlStateStore = ControlStateStore()) {
@@ -108,7 +110,7 @@ final class Controller: NSObject {
 
     private func processObservation(
         vpnState observedVPNState: VPNConnectionState,
-        vpnProfileProblem observedProfileProblem: String?,
+        vpnProfileProblem observedProfileProblem: VPNProfileProblem?,
         internetAvailable observedInternet: Bool
     ) {
         guard !store.managerIsStopped else { return }
@@ -117,7 +119,7 @@ final class Controller: NSObject {
             AgentLog.write("VPN observation changed \(vpnState.rawValue) -> \(observedVPNState.rawValue)")
         }
         if let observedProfileProblem, vpnProfileProblem != observedProfileProblem {
-            AgentLog.write(observedProfileProblem)
+            AgentLog.write(observedProfileProblem.message)
         }
         vpnState = observedVPNState
         vpnProfileProblem = observedProfileProblem
@@ -153,7 +155,7 @@ final class Controller: NSObject {
             persistControlState(reason: "external VPN connection established")
         }
 
-        publishSnapshot()
+        publishSnapshot(action: action)
     }
 
     private func attemptConnection() {
@@ -178,6 +180,9 @@ final class Controller: NSObject {
                     AgentLog.write(
                         "VPN start request failed attempt=\(attemptNumber) exit=\(result.exitCode) error=\(result.standardError.trimmingCharacters(in: .whitespacesAndNewlines))"
                     )
+                }
+                if self.history.reconnectResult(exitCode: result.exitCode) {
+                    self.publishSnapshot()
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     self.pollNow()
@@ -246,12 +251,14 @@ final class Controller: NSObject {
         }
     }
 
-    private func publishSnapshot() {
+    private func publishSnapshot(action: ControllerAction = .none) {
+        let change = history.observe(vpn: vpnState, problem: vpnProfileProblem, control: controlState, action: action)
         onSnapshot?(
             ControllerSnapshot(
                 controlState: controlState,
                 vpnState: vpnState,
-                vpnProfileProblem: vpnProfileProblem,
+                vpnProfileProblem: vpnProfileProblem?.message,
+                change: change,
                 internetAvailable: internetAvailable,
                 reconnectAttempt: reconnectAttempt
             )

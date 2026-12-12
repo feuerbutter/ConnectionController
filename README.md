@@ -73,6 +73,19 @@ Use **Disconnect VPN** when you intend to disconnect the tunnel. A successful ma
 in macOS re-arms recovery. A failed connection attempt leaves the pause in effect.
 An ordinary controller launch can reconnect an existing supported VPN when armed.
 
+### Read the last connection change
+
+Open the shield menu to see the current VPN state and automatic reconnect setting.
+**Last change** shows the latest transition or failed reconnect request and the local
+time the running controller observed it. A manual pause, a missing or ambiguous IPSec
+profile in the current network location, and a failed reconnect have distinct explanations.
+If the controller cannot tell why the VPN disconnected, it says the reason is unknown.
+
+The menu starts with **First check** when no change has been observed in this session.
+Unchanged checks preserve the time. An accepted start request alone cannot confirm a
+connection. The controller keeps only the latest explanation in memory and clears it
+on exit. Saved pause preferences and app rules are independent of this display.
+
 ### Stop ConnectionManager and keep the VPN connected
 
 Choose **Stop ConnectionManager…** in the shield menu or Application Connections.

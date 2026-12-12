@@ -9,10 +9,50 @@ let connectionAppName = "ConnectionManager"
 #endif
 
 @MainActor
+struct ConnectionChangeMenu {
+    private let heading: NSMenuItem
+    private let transition = NSMenuItem()
+    private let reason = NSMenuItem()
+
+    init() {
+        if #available(macOS 14, *) {
+            heading = .sectionHeader(title: "Last change")
+        } else {
+            heading = NSMenuItem()
+        }
+    }
+
+    func add(to menu: NSMenu) {
+        for item in [heading, transition, reason] {
+            item.isEnabled = false
+            item.isHidden = true
+            menu.addItem(item)
+        }
+    }
+
+    func show(_ change: ConnectionChange) {
+        heading.title = change.heading
+        heading.isHidden = false
+        transition.title = change.transition
+        transition.setAccessibilityLabel(change.transition.replacingOccurrences(of: " → ", with: " to "))
+        transition.isHidden = false
+        reason.isHidden = change.reason == nil
+        guard let detail = change.reason else { return }
+
+        // A user-named network location can be longer than the entire menu.
+        let line = detail.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        reason.title = line.count > 48 ? String(line.prefix(47)) + "…" : line
+        reason.toolTip = reason.title == line ? nil : line
+        reason.setAccessibilityLabel(line)
+    }
+}
+
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let connectionItem = NSMenuItem(title: "VPN: Checking…", action: nil, keyEquivalent: "")
     private let modeItem = NSMenuItem(title: "Automatic reconnect: Checking…", action: nil, keyEquivalent: "")
+    private let changeMenu = ConnectionChangeMenu()
     private let toggleItem = NSMenuItem(title: "", action: #selector(toggleMode), keyEquivalent: "")
     private let retryItem = NSMenuItem(title: "Reconnect Now", action: #selector(retryNow), keyEquivalent: "r")
     private let settingsItem = NSMenuItem(title: "Application Connections…", action: #selector(showConnections), keyEquivalent: ",")
@@ -147,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         menu.addItem(connectionItem)
         menu.addItem(modeItem)
+        if !preview { changeMenu.add(to: menu) }
         menu.addItem(.separator())
         menu.addItem(toggleItem)
         menu.addItem(retryItem)
@@ -177,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func render(_ snapshot: ControllerSnapshot) {
+        if self.snapshot?.change != snapshot.change { changeMenu.show(snapshot.change) }
         self.snapshot = snapshot
         let vpnText = snapshot.vpnState.rawValue.capitalized
         connectionItem.title = snapshot.vpnProfileProblem == nil ? "VPN: \(vpnText)" : "VPN unavailable"

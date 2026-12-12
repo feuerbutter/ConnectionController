@@ -88,6 +88,7 @@ runControlStateStoreChecks(&runner)
 runClaudeGuardChecks(&runner)
 runAppRoutingChecks(&runner)
 runReconnectLifecycleChecks(&runner)
+runConnectionChangeChecks(&runner)
 
 let successful = BoundedCommand.run(executable: "/usr/bin/printf", arguments: ["connected\n"])
 runner.expect(successful.exitCode == 0 && successful.standardOutput == "connected\n", "command captures output")

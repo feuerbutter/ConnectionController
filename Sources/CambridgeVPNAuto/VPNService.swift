@@ -6,11 +6,11 @@ import CambridgeVPNAutoCore
 enum VPNService {
     // Route only through one enabled, supported service in the active macOS
     // network location. Its user-chosen name is not part of the identity.
-    static func findProfile() -> (id: String?, problem: String?) {
+    static func findProfile() -> (id: String?, problem: VPNProfileProblem?) {
         guard let preferences = SCPreferencesCreate(nil, "\(connectionAppName)" as CFString, nil),
               let currentSet = SCNetworkSetCopyCurrent(preferences),
               let services = SCNetworkSetCopyServices(currentSet) as? [SCNetworkService] else {
-            return (nil, "Could not read the current macOS network location.")
+            return (nil, .unreadableLocation)
         }
         let matches = services.filter { service in
             guard SCNetworkServiceGetEnabled(service), let interface = SCNetworkServiceGetInterface(service) else { return false }
@@ -21,10 +21,9 @@ enum VPNService {
         }
 
         let location = SCNetworkSetGetName(currentSet) as String? ?? "the current network location"
-        if matches.isEmpty {
-            return (nil, "No enabled native IPSec VPN profile in \(location). Check macOS Network settings.")
-        }
-        return (nil, "Multiple enabled native IPSec VPN profiles in \(location). Leave one enabled to use automatic reconnect.")
+        if matches.isEmpty { return (nil, .missing(in: location)) }
+        if matches.count == 1 { return (nil, .unreadableProfile(in: location)) }
+        return (nil, .multiple(in: location))
     }
 
     static func serviceID() -> String? {
@@ -101,8 +100,8 @@ enum VPNService {
         return reachable && (!connectionRequired || canConnectAutomatically)
     }
 
-    private static func unavailableService(_ problem: String?) -> CommandResult {
-        CommandResult(exitCode: 3, standardOutput: "", standardError: problem ?? "Could not find the system VPN profile.")
+    private static func unavailableService(_ problem: VPNProfileProblem?) -> CommandResult {
+        CommandResult(exitCode: 3, standardOutput: "", standardError: problem?.message ?? "Could not find the system VPN profile.")
     }
 
     private static func managerStopped() -> CommandResult {
