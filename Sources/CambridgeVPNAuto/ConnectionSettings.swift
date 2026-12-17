@@ -163,7 +163,7 @@ struct ConnectionSettingsView: View {
                          : "Unavailable")
                         .font(.system(size: 22, weight: .semibold)).foregroundStyle(teal)
                     Text(model.snapshot?.vpnProfileProblem
-                         ?? (model.snapshot?.controlState.mode == .paused ? "Auto-reconnect is manually paused" : "Auto-reconnect keeps this connection available"))
+                         ?? (model.snapshot?.controlState.mode == .paused ? "Auto-reconnect is manually paused" : (model.snapshot?.deferred == true ? "Waiting for Lion to request VPN recovery" : "Auto-reconnect keeps this connection available")))
                         .font(SettingsTypography.secondary).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {

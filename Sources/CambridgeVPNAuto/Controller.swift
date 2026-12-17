@@ -8,6 +8,7 @@ struct ControllerSnapshot {
     let vpnProfileProblem: String?
     let change: ConnectionChange
     let internetAvailable: Bool
+    let deferred: Bool
     let reconnectAttempt: Int
 }
 
@@ -17,6 +18,9 @@ final class Controller: NSObject {
     private let store: ControlStateStore
     private let worker = DispatchQueue(label: "com.wjli.cambridge-vpn-auto.worker")
     private var timer: Timer?
+    private var sleeping = false
+    private var deferred = false
+    private var manualRetry = false
     private var pollInFlight = false
     private var startInFlight = false
     private var stopInFlight = false
@@ -41,6 +45,8 @@ final class Controller: NSObject {
     }
 
     func start() {
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(systemWillSleep),
+            name: NSWorkspace.willSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(systemDidWake),
@@ -55,6 +61,7 @@ final class Controller: NSObject {
     }
 
     func arm() {
+        manualRetry = true
         controlState.mode = .armed
         controlState.manualStopPending = false
         persistControlState(reason: "manual turn-on")
@@ -65,6 +72,7 @@ final class Controller: NSObject {
     }
 
     func pause() {
+        manualRetry = false
         controlState.mode = .paused
         controlState.manualStopPending = true
         persistControlState(reason: "manual turn-off")
@@ -76,12 +84,13 @@ final class Controller: NSObject {
         guard controlState.mode == .armed else {
             return
         }
+        manualRetry = true
         nextConnectAttempt = .distantPast
         pollNow()
     }
 
     func pollNow() {
-        guard !pollInFlight, !store.managerIsStopped else {
+        guard !sleeping, !pollInFlight, !store.managerIsStopped else {
             return
         }
         reloadExternalControlState()
@@ -102,7 +111,10 @@ final class Controller: NSObject {
         }
     }
 
+    @objc private func systemWillSleep() { sleeping = true }
+
     @objc private func systemDidWake() {
+        sleeping = false
         AgentLog.write("system wake observed; checking VPN")
         nextConnectAttempt = .distantPast
         pollNow()
@@ -113,8 +125,14 @@ final class Controller: NSObject {
         vpnProfileProblem observedProfileProblem: VPNProfileProblem?,
         internetAvailable observedInternet: Bool
     ) {
-        guard !store.managerIsStopped else { return }
+        guard !sleeping, !store.managerIsStopped else { return }
         reloadExternalControlState()
+        #if !APP_STORE
+        let wait = !manualRetry && LionConnection.demand()?.deferVPN == true
+        if deferred && !wait { nextConnectAttempt = .distantPast }
+        deferred = wait
+        #endif
+        if observedVPNState == .connected || controlState.mode != .armed { manualRetry = false }
         if vpnState != observedVPNState {
             AgentLog.write("VPN observation changed \(vpnState.rawValue) -> \(observedVPNState.rawValue)")
         }
@@ -134,13 +152,15 @@ final class Controller: NSObject {
             controlState: controlState,
             vpnState: vpnState,
             internetAvailable: internetAvailable,
-            retryReady: Date() >= nextConnectAttempt
+            retryReady: Date() >= nextConnectAttempt,
+            deferAutomaticStart: deferred
         )
 
         switch action {
         case .none:
             break
         case .connect:
+            manualRetry = false
             attemptConnection()
         case .disconnect:
             attemptDisconnection(force: false)
@@ -260,6 +280,7 @@ final class Controller: NSObject {
                 vpnProfileProblem: vpnProfileProblem?.message,
                 change: change,
                 internetAvailable: internetAvailable,
+                deferred: deferred,
                 reconnectAttempt: reconnectAttempt
             )
         )

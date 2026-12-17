@@ -73,6 +73,21 @@ Use **Disconnect VPN** when you intend to disconnect the tunnel. A successful ma
 in macOS re-arms recovery. A failed connection attempt leaves the pause in effect.
 An ordinary controller launch can reconnect an existing supported VPN when armed.
 
+### Optional Lion integration on macOS
+
+The direct-distribution controller can share its shield menu with a running Lion app.
+Lion can defer automatic VPN starts between work sessions. A manual retry, pause
+or controller stop still works. Deferral leaves an existing tunnel and all app rules alone.
+The system handles the network interfaces during sleep.
+
+The controller checks the local Lion process and its request in
+`~/Library/Application Support/Lion/network-demand.json` on each observation.
+An absent process, invalid request or an update older than 50 seconds restores the
+standalone menu and reconnect policy. `CambridgeVPNAuto/lion-status.json` in the
+same Application Support directory reports route availability, mode, tunnel and menu
+state without network identifiers. The menu stays accessible if saving fails.
+Preview and App Store builds do not use this integration.
+
 ### Read the last connection change
 
 Open the shield menu to see the current VPN state and automatic reconnect setting.

@@ -32,6 +32,17 @@ func decide(
 }
 
 var runner = CheckRunner()
+let companion = try JSONDecoder().decode(CompanionDemand.self, from:
+    Data(#"{"pid":47,"published":1000,"groupVPN":true,"deferVPN":true}"#.utf8))
+runner.expect(companion.current(at: 1015, runningPID: 47) && !companion.current(at: 1051, runningPID: 47)
+              && !companion.current(at: 1015, runningPID: 48), "only a live companion can defer recovery")
+runner.expect(DecisionEngine.action(controlState: .armed(), vpnState: .disconnected, internetAvailable: true,
+    retryReady: true, deferAutomaticStart: true) == .none, "an idle Mac does not dial")
+runner.expect(DecisionEngine.action(controlState: .armed(), vpnState: .connected, internetAvailable: true,
+    retryReady: true, deferAutomaticStart: true) == .none, "idle never tears down a connected session")
+runner.expect(DecisionEngine.action(controlState: PersistentControlState(mode: .paused, manualStopPending: true),
+    vpnState: .connected, internetAvailable: true, retryReady: true, deferAutomaticStart: true) == .disconnect,
+    "manual pause wins over companion deferral")
 runner.expect(
     decide(mode: .armed, vpn: .disconnected, online: true, retryReady: true) == .connect,
     "armed disconnected online connects"

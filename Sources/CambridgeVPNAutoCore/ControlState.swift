@@ -44,12 +44,27 @@ public enum ControllerAction: Equatable {
     case rearm
 }
 
+
+/// A local companion can defer automatic starts while the Mac is idle.
+/// A missing or stale request restores ordinary standalone recovery.
+public struct CompanionDemand: Decodable {
+    public let pid: Int32
+    public let published: TimeInterval
+    public let groupVPN: Bool
+    public let deferVPN: Bool
+
+    public func current(at now: TimeInterval, runningPID: Int32?) -> Bool {
+        pid > 0 && pid == runningPID && (0...50).contains(now - published)
+    }
+}
+
 public enum DecisionEngine {
     public static func action(
         controlState: PersistentControlState,
         vpnState: VPNConnectionState,
         internetAvailable: Bool,
-        retryReady: Bool
+        retryReady: Bool,
+        deferAutomaticStart: Bool = false
     ) -> ControllerAction {
         switch controlState.mode {
         case .paused:
@@ -69,7 +84,7 @@ public enum DecisionEngine {
             return vpnState == .connected ? .rearm : .none
 
         case .armed:
-            guard internetAvailable, retryReady else {
+            guard !deferAutomaticStart, internetAvailable, retryReady else {
                 return .none
             }
             return vpnState == .disconnected ? .connect : .none

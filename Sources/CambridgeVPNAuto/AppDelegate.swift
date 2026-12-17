@@ -8,6 +8,50 @@ let connectionAppName = "ConnectionController"
 let connectionAppName = "ConnectionManager"
 #endif
 
+
+#if !APP_STORE
+/// No network names, profile IDs or app rules cross this local interface.
+enum LionConnection {
+    static let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+    static func demand() -> CompanionDemand? {
+        let file = support.appendingPathComponent("Lion/network-demand.json")
+        guard let data = try? Data(contentsOf: file),
+              let request = try? JSONDecoder().decode(CompanionDemand.self, from: data),
+              let app = NSRunningApplication(processIdentifier: request.pid),
+              app.bundleIdentifier == "com.wjli.Lion", !app.isTerminated,
+              request.current(at: Date().timeIntervalSince1970, runningPID: app.processIdentifier) else { return nil }
+        return request
+    }
+
+    private static var lastStatus: [String:String] = [:]
+    private static var lastUpdate = Date.distantPast
+    static func publish(_ snapshot: ControllerSnapshot, item: NSStatusItem) {
+        let request = demand()
+        let hide = request?.groupVPN == true
+        if item.isVisible == hide { item.isVisible = !hide }
+        guard let request else { lastUpdate = .distantPast; return }
+        let values = ["mode": snapshot.controlState.mode.rawValue, "vpn": snapshot.vpnState.rawValue,
+                      "internet": String(snapshot.internetAvailable), "deferred": String(snapshot.deferred),
+                      "menuVisible": String(item.isVisible), "lion": String(request.pid),
+                      "profileAvailable": String(snapshot.vpnProfileProblem == nil)]
+        let now = Date()
+        guard values != lastStatus || now.timeIntervalSince(lastUpdate) >= 12 else { return }
+        var panel = values
+        panel["pid"] = String(ProcessInfo.processInfo.processIdentifier)
+        panel["published"] = String(now.timeIntervalSince1970)
+        let folder = support.appendingPathComponent("CambridgeVPNAuto")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try JSONEncoder().encode(panel).write(to: folder.appendingPathComponent("lion-status.json"), options: .atomic)
+            lastUpdate = now
+            lastStatus = values
+        } catch {
+            item.isVisible = true
+        }
+    }
+}
+#endif
+
 @MainActor
 struct ConnectionChangeMenu {
     private let heading: NSMenuItem
@@ -220,11 +264,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func render(_ snapshot: ControllerSnapshot) {
         if self.snapshot?.change != snapshot.change { changeMenu.show(snapshot.change) }
         self.snapshot = snapshot
+        #if !APP_STORE
+        LionConnection.publish(snapshot, item: statusItem)
+        #endif
         let vpnText = snapshot.vpnState.rawValue.capitalized
         connectionItem.title = snapshot.vpnProfileProblem == nil ? "VPN: \(vpnText)" : "VPN unavailable"
         connectionItem.toolTip = snapshot.vpnProfileProblem
         modeItem.title = snapshot.controlState.mode == .armed
-            ? "Automatic reconnect: Armed"
+            ? (snapshot.deferred ? "Automatic reconnect: Waiting for demand" : "Automatic reconnect: Armed")
             : "Automatic reconnect: Manually paused"
 
         if snapshot.controlState.mode == .armed {
@@ -242,6 +289,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 symbolName: "shield.slash",
                 toolTip: "\(connectionAppName): manually paused"
             )
+        } else if snapshot.deferred && snapshot.vpnState == .disconnected {
+            setStatusImage(symbolName: "shield", toolTip: "VPN waiting for demand")
         } else if snapshot.vpnState == .connected {
             setStatusImage(
                 symbolName: "checkmark.shield.fill",
